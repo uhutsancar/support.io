@@ -9,8 +9,8 @@
 #
 # Never add `ports:` to postgres or redis: published ports bypass UFW.
 #
-# Every third-party image is pinned by digest; Dependabot proposes new
-# digests weekly and `npm run scan:images` scans them (Trivy).
+# Every third-party image is pinned by digest; the digests are updated by hand
+# and `npm run scan:images` scans them (Trivy).
 # Each service drops the Linux capabilities it does not need and cannot gain
 # new privileges. The memory and CPU ceilings are starting values for
 # a 2 vCPU / 4 GB server; adjust them from the staging measurements.

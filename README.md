@@ -255,10 +255,9 @@ Limits, stated plainly:
 
 ## Maintenance, production tooling and license
 
-**Dependency updates.** Dependabot opens weekly npm, Docker and Compose PRs
-([.github/dependabot.yml](.github/dependabot.yml)). Before merging one, check
-out the branch and run `npm run install:all`, `npm run verify -- --build`,
-the backend and browser suites, and `npm run scan:images` for an image bump.
+**Dependency updates.** Dependencies are updated by hand. After an update, run
+`npm run install:all`, `npm run verify -- --build`, the backend and browser
+suites, and `npm run scan:images` for an image bump.
 
 **Database operations.** Production uses three roles: an administrator, a
 migration role that owns the schema, and a runtime role that only reads and
