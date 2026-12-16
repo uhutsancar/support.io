@@ -1,281 +1,286 @@
+<div align="center">
+
+<img src="admin-panel/public/logo-mark.svg" width="72" alt="" />
+
 # Supbort.io
 
-A live chat product for websites: a visitor writes from a chat bubble on any
-site, and the business's agents answer from a shared inbox in real time, with
-an optional FAQ assistant in between.
+**Live chat for websites.** Visitors write from a chat bubble, the team answers from one shared inbox,<br/>and an assistant takes the questions the FAQ already covers.
 
-The repository is named `support.io`; the product's user-facing name is
-Supbort.io ([backend/src/domain/brand.ts](backend/src/domain/brand.ts)). It
-runs locally with Docker Compose and needs no cloud account or API key. There
-is no public deployment.
+![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?style=flat-square&logo=typescript&logoColor=white)
+![Node.js](https://img.shields.io/badge/Node.js-22-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white)
+![React](https://img.shields.io/badge/React-18-20232A?style=flat-square&logo=react&logoColor=61DAFB)
+![Socket.IO](https://img.shields.io/badge/Socket.IO-4.8-010101?style=flat-square&logo=socketdotio&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white)
+![Redis](https://img.shields.io/badge/Redis-7-FF4438?style=flat-square&logo=redis&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&logo=docker&logoColor=white)
 
-| Visitor, on a customer's website | Agent, in the inbox |
-|---|---|
-| ![A shop page with the chat bubble open: the visitor asked about changing a delivery address and the agent answered](.github/images/visitor-widget.png) | ![The agent inbox showing the same conversation, claimed and answered](.github/images/agent-inbox.png) |
+[Features](#features) ·
+[Add it to a site](#add-it-to-a-site) ·
+[Architecture](#architecture) ·
+[How it works](#how-it-works) ·
+[Getting started](#getting-started) ·
+[Testing](#testing)
 
-Both screenshots come from the local stack described below: a synthetic shop
-page with the install snippet, a new account, and one real exchange.
+</div>
 
-## Quick start
+<table>
+<tr>
+<td width="62%"><img src=".github/images/visitor-widget.png" alt="An online shop with the chat bubble open. The visitor asked about changing a delivery address and got an answer" /></td>
+<td width="38%"><img src=".github/images/agent-inbox.png" alt="The same conversation in the agent's inbox, with priority, status, department and tags" /></td>
+</tr>
+<tr>
+<td align="center"><sub>The visitor, on the shop's own website</sub></td>
+<td align="center"><sub>The agent, in the inbox</sub></td>
+</tr>
+</table>
 
-You need Git, Docker with Compose v2 (Docker Desktop on Windows and macOS)
-and Node.js 22.12 or newer (`.nvmrc` names the version the images use). Every
-command below runs in the repository root and is the same in PowerShell and
-Bash unless two versions are shown.
+Supbort.io is a multi-tenant customer support product. A business signs up, adds its websites, invites its team and pastes one script tag. From there it has a real-time inbox, routing and response targets, automation, reports, a help center, billing and a public API.
 
-```sh
-git clone https://github.com/uhutsancar/support.io.git
-cd support.io
-node scripts/setup-env.mjs
-docker compose up -d --build --wait
+## Features
+
+**For visitors**
+
+- A 26 KB (gzip) chat bubble that opens a connection only when the visitor opens it
+- Eight languages: English, Turkish, German, French, Spanish, Dutch, Russian and Arabic, with right-to-left layout
+- File sharing, typing and seen indicators, ratings, and the transcript by e-mail
+- Pre-chat form, offline form, and replies that arrive by e-mail when they have left the page
+- Lives in a Shadow DOM, so the site's CSS cannot break it and its CSS cannot leak out
+
+**For the team**
+
+- Shared inbox with assignment, internal notes, tags, snooze, merge, bulk actions, search and keyboard shortcuts
+- Saved replies with `/`, team chat, departments with their own business hours
+- Automatic assignment by department, skills and current workload
+- First-reply and resolution targets with warnings and escalation
+- Browser push on desktop and phone, even when the panel is closed
+
+**For the business**
+
+- An assistant that answers from the FAQ, the site's pages and uploaded PDFs, then hands over to a person
+- Automation rules, and proactive messages based on page, time, scroll depth or exit intent
+- Reports with a weekly heatmap, agent comparison, CSV and Excel export and a weekly e-mail
+- Public help center, CRM pipeline, live visitor list, audit log
+- Slack, Telegram and signed webhooks, plus a REST API with scoped keys
+- Five roles, two-factor sign-in, Google sign-in, plans with enforced limits
+
+## Add it to a site
+
+Paste this before `</body>`. The key comes from the **Sites** page in the panel.
+
+```html
+<script src="https://your-domain.com/widget.js" data-site-key="YOUR_SITE_KEY" async></script>
 ```
 
-`setup-env.mjs` creates `.env` (ports for Compose and a development Web Push
-key pair) and `backend/.env` (a random `JWT_SECRET`). It never overwrites a
-file that already exists. Both files are git-ignored.
+That is the whole installation. If the page needs more control, the bubble has a small JavaScript API:
 
-The first start builds the images, compiles the chat bubble and runs the 31
-database migrations; allow several minutes. `--wait` returns once every
-service reports healthy. To check by hand:
+```js
+SupportChat.open();
+SupportChat.setLocale('de');
+SupportChat.setAttributes({ plan: 'pro', cartTotal: 129 });
 
-```sh
-# Bash
-curl http://localhost/ready
+// Tell the team who is writing. userHash is signed by your own server,
+// so nobody can pose as another customer from the browser console.
+SupportChat.identify({ userId: '42', name: 'Hannah', email: 'hannah@example.com', userHash });
 ```
 
-```powershell
-# PowerShell
-Invoke-RestMethod http://localhost/ready
+Conversations, visitors and FAQ entries are also available over REST:
+
+```bash
+curl "https://your-domain.com/api/v1/conversations?limit=20" \
+  -H "Authorization: Bearer sk_live_..."
 ```
 
-Both print `{"status":"ready"}` when the stack is up.
-
-| Service | Open on this machine | Port in the container | Set in `.env` |
-|---|---|---|---|
-| Caddy: panel, API, Socket.IO, `widget.js` | <http://localhost> | 80 | `PROXY_PORT=80` |
-| Panel (Vite dev server) | <http://localhost:5173> | 5173 | `ADMIN_PORT=5173` |
-| Backend API | <http://localhost:5000> | 3000 | `BACKEND_PORT=5000` |
-| PostgreSQL 16 | `127.0.0.1:5432` | 5432 | `POSTGRES_PORT=5432` |
-| Redis 7 | `127.0.0.1:6381` | 6379 | `REDIS_PORT=6381` |
-
-Use the Caddy address. If PostgreSQL already runs on this machine, set
-`POSTGRES_PORT=5433` (any free port works; the same goes for the others).
-
-Optional demo data, a seeded workspace with conversations, agents and reports:
-
-```sh
-npm run demo:seed     # refuses when the demo workspace already exists
-npm run demo:reset    # deletes only the demo workspace, then seeds it again
-```
-
-## Try a conversation
-
-You need two separate browser windows: a normal one for the agent and a
-private one for the visitor, so the two do not share cookies.
-
-**Quick tour with the demo account.** After `npm run demo:seed`, sign in at
-<http://localhost/en/login> as `owner@demo.support.io` / `Demo1234!`. The
-seeded inbox, reports, CRM and team are there to browse.
-
-**From a new account, the full path:**
-
-1. Open <http://localhost/en/register>, fill in name, e-mail and password and
-   press **Sign Up**. Any address works; nothing is sent.
-2. Find the verification link. Development mail is printed to the backend log
-   and kept in memory:
-   ```sh
-   docker compose logs backend | grep verify-email          # Bash
-   docker compose logs backend | Select-String verify-email   # PowerShell
-   ```
-   or open `http://localhost/api/dev/outbox?to=<your address>`. Opening the
-   link verifies the address and signs you in. The `/api/dev` helpers exist
-   only because the development stack sets `DEV_ROUTES=true`; a server
-   without that flag, or in production, has none of them.
-3. Onboarding asks how you plan to use the product, then for **Your website
-   URL**: enter `http://localhost:3001`. Press **Next** through the remaining
-   steps and **Complete**.
-4. Under **Sites**, copy the **Installation Code**. It names the public
-   address the product will have; for local use change its `src` to
-   `http://localhost/widget.js`.
-5. Make a page for it. Save the snippet inside a minimal `shop.html`
-   (`<!doctype html><html><body><h1>My shop</h1> …snippet… </body></html>`)
-   and serve it on port 3001 from the same folder:
-   ```sh
-   node -e "require('http').createServer((q,s)=>s.end(require('fs').readFileSync('shop.html'))).listen(3001)"
-   ```
-6. In the private window open <http://localhost:3001>, click the bubble,
-   start a chat and write a message.
-7. In the agent window open **Conversations**. The new conversation appears
-   at the top; open it, press **Claim Ticket** if shown, type in **Type your
-   message...** and press Enter. The answer appears in the visitor's bubble
-   at once.
-8. Reload the visitor page: the history is still there. Stop and start the
-   stack (`docker compose stop`, then `docker compose up -d --wait`) and it is
-   still there, as are files sent in the chat.
-
-## Features and optional services
-
-Everything in the core column runs on the local stack without a key.
-
-| Area | Works locally without a key | Needs for real use | Verified here |
-|---|---|---|---|
-| Chat bubble | One script tag, Shadow DOM, 8 languages, pre-chat and offline forms, ratings, file sharing, identity verification | — | Browser suite, phones and tablet emulated |
-| Inbox and team | Real-time inbox, assignment, notes, tags, snooze, merge, search, saved replies, roles, invitations, departments, team chat | — | Backend and browser suites |
-| Automation and insight | Rules, proactive messages, business hours, SLA, analytics, CSV export, CRM, audit log, help center | — | Backend suite |
-| Accounts | Sign-up with e-mail verification, password reset, TOTP two-factor, data export and deletion | — | Backend and browser suites |
-| E-mail | Printed to the log and kept at `/api/dev/outbox` | `MAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Console outbox only; real delivery not tested |
-| File storage | Local disk (`backend/uploads`) | `UPLOAD_STORAGE=s3`, `S3_BUCKET`, `S3_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` (`S3_ENDPOINT` for R2/MinIO) | Local disk only |
-| FAQ assistant (Google Gemini) | Off; conversations go to agents | `GEMINI_API_KEY` | Against a stand-in model (`e2e/fake-gemini.mjs`); the real API was not called |
-| Billing (Paddle) | Checkout off; plans and limits enforced; signed test webhooks accepted | `BILLING_ENABLED=true`, `PADDLE_API_KEY`, `PADDLE_CLIENT_TOKEN`, `PADDLE_WEBHOOK_SECRET`, price ids | Signed sandbox-shaped webhooks; no real payment |
-| Sign in with Google | A stand-in account chooser at `/api/dev/google` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Stand-in only |
-| Web Push | Kept in memory (`/api/dev/push-outbox`) with the local key pair | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `PUSH_TRANSPORT` unset | Chrome DevTools delivery in the browser suite |
-| Slack, Telegram, webhooks | Kept in memory (`/api/dev/integration-outbox`) | Workspace credentials entered in the panel | In-memory delivery only |
-| WordPress plugin | `integrations/wordpress/` | A WordPress site | Packaged locally; `e2e/tests/wordpress-plugin.spec.ts` runs against a throw-away WordPress container (not run in this verification) |
-| Shopify theme extension | `integrations/shopify/` | A Shopify store | Packaged locally; no automated test; not tried on Shopify |
-| Google Tag Manager template | `integrations/gtm/` | A GTM container | Packaged locally; `gtm-template.spec.ts` simulates it in the browser |
-
-None of the three install channels has been published to a marketplace.
-`node integrations/release.mjs <domain>` writes ready-to-upload copies with
-the production domain filled in to `integrations/dist/`.
-
-**What the assistant sends to Gemini** (when a key is set and the business
-has switched it on): the site's FAQ entries, on plans with knowledge sources
-the best-matching passages of the site's pages and uploaded PDFs, and the
-visitor's latest message. E-mail addresses, phone numbers and long digit runs
-are masked first; a message with a card number, IBAN or Turkish ID number is
-not sent at all and goes to a person. No name, e-mail or earlier message is
-sent ([privacy.ts](backend/src/services/assistant/privacy.ts),
-[knowledge.ts](backend/src/services/assistant/knowledge.ts)).
+The full description is served at `/api/v1/openapi.json`. Ready-made packages for WordPress, Shopify and Google Tag Manager are in [`integrations/`](integrations).
 
 ## Architecture
 
-```
-admin-panel/          React + Vite: marketing pages and the agent panel
-backend/
-  src/server.ts       Express + Socket.IO entry point
-  src/routes/         REST API (/api/*)
-  src/socket/         Socket.IO namespaces: widget and admin
-  src/widget/         the chat bubble (compiled to backend/public/widget.js)
-  src/db/             PostgreSQL pool, migrations, queries, demo seed
-  scripts/            schema, test, load-test and role-check tools
-docker/postgres/      role and extension preparation for PostgreSQL
-e2e/                  Playwright suite and the stand-in AI model
-integrations/         WordPress plugin, Shopify extension, GTM template
-scripts/              setup, verification, image scan, production tooling
-```
+<p align="center"><img src=".github/images/architecture.svg" width="100%" alt="The chat bubble, the agent panel and API clients reach the backend through Caddy. The backend uses PostgreSQL, Redis and disk or S3, and optional outside services" /></p>
 
-How one visitor message travels:
+The bubble, the panel and the backend are three separate builds. Visitors and agents use separate Socket.IO namespaces with separate authentication, and the two never share a credential.
 
-1. The bubble loads `widget.js` from the backend and asks for a widget
-   session for its site key; the backend checks that the page's origin is one
-   the site allows and returns a signed visitor token.
-2. The bubble connects to the widget namespace of Socket.IO with that token
-   and sends `send-message` with a client message id. One visitor's messages
-   are handled strictly in order
-   ([socket/handlers/widget.ts](backend/src/socket/handlers/widget.ts)).
-3. The backend stores the message in PostgreSQL (opening the conversation on
-   the first one), then acknowledges it to the bubble. A resend with the same
-   client message id returns the same message instead of a second one.
-4. The message is emitted to the agents of that site in the admin namespace;
-   an agent restricted to other sites never receives it. Agents who are not
-   connected can get a Web Push notification.
-5. A client that was offline asks for the messages `after` the last one it
-   has and receives only its own conversation's.
+PostgreSQL holds everything that matters. Redis connects the backend processes to each other, counts rate limits and keeps a short read cache. If Redis goes down, open chats keep working inside each process; in production, new sign-ins wait until it is back so that rate limits are never skipped. The outside services are optional: a missing key turns off that one feature.
 
-Redis carries the Socket.IO adapter (so several backend processes share
-rooms), rate-limit counters and a short-lived read cache. Each of these falls
-back to the process itself when Redis is unreachable. The panel and the
-bubble are separate builds: the panel is a single-page app served by Vite in
-development, the bubble a dependency-free script served by the backend.
-
-## Verification
-
-All checks run locally; no hosted CI is part of this setup. Results below are
-from 2026-11-26, from a fresh clone of the `portfolio-hardening` branch on
-Windows 11 with Docker Desktop (Engine 29.9.3, Compose 5.7.1), Node 24.22.1
-on the host and Node 22.23.5 in the images.
-
-| Check | Command (repository root unless noted) | Result |
-|---|---|---|
-| Typecheck, lint, format, schema, locales, hard-coded text, production `npm audit`, removed-AI and secret scans | `npm run install:all` once, then `npm run verify` | 13 of 13 pass. Lint: 0 errors; 100 warnings in `backend`, 232 in `admin-panel` |
-| The above plus builds, size budgets, public IPs and server secrets in built assets | `npm run verify -- --build` | 18 of 18 pass. `widget.js` 25.6 KB gzip (budget 35 KB); panel first load 148.2 KB gzip (budget 250 KB) |
-| Backend integration suite, against the running stack | `cd backend` then `npm run test:compose` | 320 tests: 318 pass, 2 skipped, 0 fail |
-| Database roles, migrations, backup and restore | `cd backend` then `npm run test:db-roles` | 3 of 3 pass |
-| Browser suite | `cd e2e` then `npm run test:stack` | 41 tests: 39 pass, 1 skipped, 1 flaky (see below) |
-| First conversation only | `cd e2e` then `npm run test:stack -- first-chat --project=desktop-chrome` | Pass |
-| Image scan | `npm run scan:images` | See the limits below |
-
-`npm run install:all` runs `npm ci` in `backend`, `admin-panel` and `e2e`.
-The backend and browser suites create tenants; point them at a stack whose
-data you do not mind, and run them one at a time on an otherwise idle
-machine. `test:stack` starts the stand-in AI model for the run and restores
-the backend's settings afterwards. `test:db-roles` starts a throw-away
-PostgreSQL container and removes it.
-
-Limits, stated plainly:
-
-- Backend skips: the assistant kill-switch test needs `REDIS_URL` in the
-  test process, and the home-page head test needs the API to serve a built
-  panel (the development stack serves Vite). Five more tests need
-  `admin-panel/dist` and are skipped until `npm run build:admin` has run.
-  A first run started right after the browser suite failed 32 tests because
-  PostgreSQL restarted mid-run under heavy disk load; the same suite on the
-  idle stack passed as above.
-- Browser: the projects were Chrome (34 desktop tests), WebKit as
-  iPhone 14, iPad and desktop Safari, Chrome as Pixel 7, and Firefox. No
-  physical device was used. The WordPress spec is skipped without `WP_URL`.
-  `knowledge.spec.ts` failed once when its accessibility scan caught a
-  notification mid-animation, and passed when run again.
-- The 332 lint warnings are mostly `no-explicit-any` and intentional
-  sequential `await`s; none is in a code path that changes authorization,
-  uploads, billing or socket handling.
-- Image scan (Trivy 0.58.1): the application image built from
-  `backend/Dockerfile.prod` and the Redis and Alpine images have no fixable
-  HIGH or CRITICAL finding. Open: Debian krb5, zstd and zlib fixes not yet in
-  the official `postgres:16.15-trixie` image, Go standard-library findings in
-  its `gosu` (partly accepted in `.trivyignore` until 2027-01-15), one
-  `golang.org/x/net` finding in Caddy 2.11.9, and npm's own bundled packages
-  in the Node build image (npm is not copied into the application image).
-- Load and Lighthouse figures were not re-measured (`npm run loadtest` in
-  `backend`, `lighthouserc.json`).
-
-## Troubleshooting
-
-| Symptom | Cause and fix |
+| Layer | Technology |
 |---|---|
-| `port is already allocated` | Another program holds a port. Change it in `.env` (table above) and run `docker compose up -d --wait` again. Avoid ports browsers refuse, such as 5060, 5061 and 6000: the panel calls the backend port directly. |
-| No verification mail | Nothing is sent in development. Use `docker compose logs backend` or `/api/dev/outbox?to=<address>` (step 2 above). |
-| The bubble does not appear | The snippet's `src` still names the public domain (change it to `http://localhost/widget.js`), or the page's origin is not the site's address. Check **Sites** and the browser console. |
-| Backend cannot reach the database | Inside Compose the backend uses `postgres:5432`; `DATABASE_URL` in `backend/.env` is ignored there. Host tools use `127.0.0.1:${POSTGRES_PORT}`. |
-| `PostgreSQL schema is not ready` | A migration has not run or was edited. In development the backend migrates on start: read the first lines of `docker compose logs backend`. |
-| `Demo organizasyonu ("Acme Yazılım (Demo)") zaten var.` | The demo workspace exists. `npm run demo:reset` replaces only it; other accounts stay. |
-| Restart without losing data | `docker compose stop` / `docker compose up -d`. Data lives in the `postgres_data` volume and uploads in `backend/uploads`. `docker compose down -v` deletes the volumes and every local account. |
-| A second copy on the same machine | Set `COMPOSE_PROJECT_NAME` and five different ports in that copy's `.env`. Projects share no containers, volumes or networks. |
-| A dependency change is not picked up | The `node_modules` volumes keep old packages: `docker compose down`, then `docker volume rm <project>_backend_node_modules <project>_admin_node_modules`, then start again. |
+| Chat bubble | TypeScript, no framework, Shadow DOM |
+| Agent panel and website | React 18, Vite 8, Tailwind CSS, Radix UI, Recharts, i18next |
+| Backend | Node.js 22, Express, Socket.IO with the Redis adapter, Pino |
+| Data | PostgreSQL 16 with versioned SQL migrations, Redis 7 |
+| Files | Local disk or any S3-compatible storage, images cleaned with Sharp |
+| Assistant | Google Gemini over plain HTTPS |
+| Billing | Paddle |
+| Tests | Node test runner, Playwright, axe |
 
-## Maintenance, production tooling and license
+## How it works
 
-**Dependency updates.** Dependencies are updated by hand. After an update, run
-`npm run install:all`, `npm run verify -- --build`, the backend and browser
-suites, and `npm run scan:images` for an image bump.
+### A message is stored once, even on a bad connection
 
-**Database operations.** Production uses three roles: an administrator, a
-migration role that owns the schema, and a runtime role that only reads and
-writes rows; an optional backup role only reads.
-[docker/postgres/init-roles.sh](docker/postgres/init-roles.sh) prepares them
-and can be re-run on an existing or restored database. A database dump does
-not contain uploaded files: on a server they live in the `uploads_data`
-volume (or the S3 bucket) and are backed up separately.
+<p align="center"><img src=".github/images/delivery.svg" width="100%" alt="A message whose confirmation is lost is sent again with the same id. The backend finds the stored row and confirms it, so the agent sees it once" /></p>
 
-**Production tooling, not a supported install path.**
-`docker-compose.prod.yml`, `Caddyfile.prod` and the shell scripts in
-[scripts/](scripts/) (deploy, rollback, server bootstrap, firewall, backups,
-watchdog) were written for a single VPS behind Cloudflare, deploying images
-by digest from a registry, with the first deploy expecting a backup of the
-running database. They are kept for reference and were not rehearsed for
-this version; the backup and restore role handling in them matches the
-contract above.
+Every message carries an id made by the sender. The backend confirms a message only after the row is committed, so "sent" in the bubble means it is in the database. When a connection drops, the bubble sends the message again with the same id, and a unique index makes sure it stays one row, one message on screen and one notification. One visitor's messages are always handled in the order they were written.
 
-**License.** Not decided yet. The root and backend `package.json` files say
-`MIT`, but the repository has no `LICENSE` file or copyright notice; the
-owner has to choose and add one.
+### The assistant answers, or gets out of the way
+
+It receives the visitor's latest question and the best-matching passages from the FAQ, the site's pages and PDFs. It must name the passage its answer came from. If it cannot, the answer is thrown away and a person takes over.
+
+It also hands over when the visitor asks for a human, when the plan's limit is reached, or when the model is slow or unavailable. Once an agent joins, the assistant stays silent in that conversation.
+
+Names, earlier messages and visitor details are never sent to the model. E-mail addresses, phone numbers and long numbers are masked first, and a message containing a card number, IBAN or Turkish ID number is not sent at all.
+
+### Conversations find the right agent
+
+New conversations go to online members of the right department, then to anyone online. Matching skills come first, and among those the agent with the least open work. The assignment locks the conversation and the agent's row in one transaction, so two conversations arriving together cannot push someone over their limit.
+
+Each priority has a target, and a department can set its own:
+
+| Priority | First reply | Resolution |
+|---|---:|---:|
+| Urgent | 5 min | 1 h |
+| High | 10 min | 2 h |
+| Normal | 15 min | 4 h |
+| Low | 30 min | 8 h |
+
+Agents get a warning when 80% of the time has passed. If nobody has replied when it runs out, the conversation moves to the next available agent.
+
+<details>
+<summary><b>Security</b></summary>
+<br/>
+
+- **Tenant isolation.** Queries are scoped to the workspace, and agents only see the sites they were given. A dedicated test suite tries to cross that line.
+- **The site key is public, and that is fine.** A visitor session is issued only to pages on the site's allowed origins, and the same check runs again when the socket connects.
+- **Sessions** live in an `httpOnly` cookie with CSRF protection. Sensitive changes ask for the password or second factor again.
+- **Separate keys per purpose.** Sessions, upload proofs and stored secrets each use their own key derived from one root secret, which can be rotated without signing everyone out.
+- **Stored secrets** such as authenticator keys and webhook addresses are encrypted with AES-256-GCM. API keys are kept only as hashes.
+- **Uploads** are checked by content, not by file name. Images are decoded and written again, which removes location data, and attachments open only through signed links.
+- **Webhooks** go only to public HTTPS addresses. The address is resolved once and pinned, so DNS tricks cannot point the server at its own network.
+- **Logs** never contain message text, tokens or full e-mail addresses.
+
+</details>
+
+<details>
+<summary><b>Webhooks</b></summary>
+<br/>
+
+Four events are available: `conversation.created`, `message.created`, `conversation.closed` and `rating.created`.
+
+Each request is signed, and the signature covers the timestamp and the body:
+
+```text
+X-SupportIO-Signature: t=<unix seconds>,v1=<HMAC-SHA256 of "t.body">
+```
+
+A failed delivery is tried again after 1, 5, 15 and 30 minutes, then less often, for up to 24 hours.
+
+</details>
+
+<details>
+<summary><b>Plans and limits</b></summary>
+<br/>
+
+| | Free | Pro | Enterprise |
+|---|---:|---:|---:|
+| Websites | 1 | 3 | 25 |
+| Team members | 1 | 5 | 20 |
+| Conversations per month | 100 | 2,000 | 20,000 |
+| Assistant answers per month | 50 | 1,000 | 5,000 |
+| Automation, CRM, integrations | – | ✓ | ✓ |
+| Public API, audit log | – | – | ✓ |
+
+The numbers live in one file, [`plans.ts`](backend/src/domain/plans.ts). The pricing page and the server read the same values, so what is sold is what is enforced.
+
+</details>
+
+## Getting started
+
+You need Git, Docker and Node.js 22.12 or newer. No cloud account or API key is required.
+
+```bash
+git clone https://github.com/uhutsancar/support.io.git
+cd support.io
+
+node scripts/setup-env.mjs            # writes .env files with fresh local secrets
+docker compose up -d --build --wait   # builds and starts everything
+npm run demo:seed                     # optional: a workspace full of sample data
+```
+
+The first start takes a few minutes. Then open `http://localhost/en/login` and sign in with the sample account:
+
+```text
+owner@demo.support.io
+Demo1234!
+```
+
+You can also register a new account. Mail is not really sent in development, so the verification link is in the backend log:
+
+```bash
+docker compose logs backend
+```
+
+### Optional services
+
+Without these the feature is off or uses a local stand-in. Switches go in `.env`, which Docker Compose reads. Keys go in `backend/.env`. Both files are ignored by Git.
+
+| Feature | `.env` | `backend/.env` |
+|---|---|---|
+| Assistant | | `GEMINI_API_KEY` |
+| E-mail | `MAIL_PROVIDER=smtp` | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` |
+| S3 storage | `UPLOAD_STORAGE=s3` | `S3_BUCKET`, `AWS_REGION`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` |
+| Billing | `BILLING_ENABLED=true`, `PADDLE_WEBHOOK_SECRET`, `PADDLE_PRICE_PRO`, `PADDLE_PRICE_ENTERPRISE` | `PADDLE_API_KEY`, `PADDLE_CLIENT_TOKEN` |
+| Google sign-in | `GOOGLE_SIGN_IN_TRANSPORT=google` | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` |
+| Browser push | `PUSH_TRANSPORT=web`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | |
+
+<details>
+<summary><b>If something does not start</b></summary>
+<br/>
+
+| Problem | Fix |
+|---|---|
+| `port is already allocated` | Change that port in `.env` and run `docker compose up -d --wait` again |
+| The bubble does not show on a test page | The snippet's `src` must point to your local stack, and the page's address must be listed under **Sites** |
+| `PostgreSQL schema is not ready` | A migration failed. The reason is in the first lines of `docker compose logs backend` |
+| The sample workspace already exists | `npm run demo:reset` recreates it and leaves other accounts alone |
+| A new dependency is not found | `docker compose down`, remove the two `node_modules` volumes, start again |
+
+`docker compose stop` keeps your data. `docker compose down -v` deletes it.
+
+</details>
+
+## Testing
+
+```bash
+npm run install:all                        # once
+npm run verify                             # types, lint, formatting, schema, translations, secrets
+npm run verify -- --build                  # the same, plus builds and bundle size limits
+
+npm run test:compose --prefix backend      # backend tests against the running stack
+npm run test:stack --prefix e2e            # browser tests
+```
+
+The backend has more than 300 tests. They cover the things that break quietly: tenants reaching each other's data, two agents taking the same conversation, messages sent twice, Redis going away, replayed billing events. The browser tests walk through a visitor's and an agent's day in Chrome, with accessibility checks. The chat bubble is also tested in Firefox and WebKit, and at iPhone, Pixel and iPad sizes.
+
+Both suites create accounts, so run them on a stack whose data you do not need.
+
+## Project structure
+
+```text
+admin-panel/     React app: marketing site and agent panel
+backend/
+  src/routes/    REST API
+  src/socket/    real-time handlers for visitors and agents
+  src/services/  assignment, response targets, assistant, billing, integrations
+  src/widget/    the chat bubble
+  src/db/        queries, migrations, sample data
+  tests/         backend tests
+e2e/             browser tests
+integrations/    WordPress, Shopify and Google Tag Manager packages
+scripts/         setup, checks, deployment and backup
+```
+
+## Status
+
+The product runs end to end on the local stack. There is no public deployment yet, and the WordPress, Shopify and Tag Manager packages are not published in their stores. Gemini, Paddle, Google sign-in and SMTP have been tested against stand-ins, not with live accounts.
+
+<div align="center">
+<br/>
+<sub>Built by <a href="https://github.com/uhutsancar">Uhut Sancar</a></sub>
+</div>
